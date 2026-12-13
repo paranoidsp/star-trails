@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="night_bg">#000000</color>
+    <color name="night_surface">#120506</color>
+    <color name="night_surface_elevated">#1E090B</color>
+    <color name="night_red_primary">#D9383A</color>
+    <color name="night_red_bright">#FF5555</color>
+    <color name="night_red_dim">#7A2324</color>
+    <color name="night_red_subtle">#3A1012</color>
+    <color name="night_text_primary">#E8A0A0</color>
+    <color name="night_text_secondary">#995858</color>
+</resources>
