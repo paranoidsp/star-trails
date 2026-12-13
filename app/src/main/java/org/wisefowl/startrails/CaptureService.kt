@@ -31,6 +31,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -281,9 +283,9 @@ class CaptureService : Service() {
                     val frameIndex = framesCaptured
                     val shouldCheckpoint = (frameIndex == 1 || frameIndex % CHECKPOINT_EVERY_N_FRAMES == 0)
 
-                    // Stack on dedicated worker thread so the next exposure starts immediately!
+                    // Stack on serviceScope so stopping capture still lets the last captured frame finish stacking
                     val prevJob = pendingStackJob
-                    pendingStackJob = launch(stackDispatcher) {
+                    pendingStackJob = serviceScope.launch(stackDispatcher) {
                         prevJob?.join()
                         val preview = stacker.addFrame(
                             jpegBytes = jpegBytes,
@@ -317,11 +319,15 @@ class CaptureService : Service() {
 
     fun stopCaptureAndSave() {
         pendingFrameDeferred?.cancel()
+        try {
+            captureSession?.abortCaptures()
+        } catch (_: Exception) {
+        }
         activeCaptureJob?.cancel()
         activeCaptureJob = null
     }
 
-    private suspend fun finalizeAndSaveSession() {
+    private suspend fun finalizeAndSaveSession() = withContext(NonCancellable) {
         _state.value = _state.value.copy(
             status = CaptureStatus.SAVING,
             statusMessage = "Finalizing & saving star trails..."
@@ -333,29 +339,37 @@ class CaptureService : Service() {
         } catch (_: Exception) {
         }
 
-        val savedPath = if (stacker.getFrameCount() > 0) {
-            kotlinx.coroutines.withContext(stackDispatcher) {
-                stacker.saveStackedOutput()
+        val totalFrames = stacker.getFrameCount()
+        val savedPath = if (totalFrames > 0) {
+            try {
+                withContext(stackDispatcher) {
+                    stacker.saveStackedOutput()
+                }
+            } catch (_: Exception) {
+                null
             }
         } else {
             null
         }
 
-        val totalFrames = stacker.getFrameCount()
         _state.value = _state.value.copy(
             status = CaptureStatus.IDLE,
             currentExposureProgress = 0f,
             currentExposureRemainingSec = 0.0,
             lastSavedLabel = savedPath ?: _state.value.lastSavedLabel,
-            statusMessage = if (savedPath != null) {
-                "Saved $totalFrames frames to $savedPath"
-            } else {
-                "Stopped"
+            statusMessage = when {
+                savedPath != null -> "Saved $totalFrames frames to $savedPath"
+                totalFrames == 0 -> "Stopped (0 frames captured)"
+                else -> "Stopped (save failed)"
             }
         )
 
         stopForegroundCompat()
         releaseWakeLock()
+
+        if (totalFrames == 0 && previewSurface != null) {
+            openCameraAndStartPreview()
+        }
     }
 
     private fun launchExposureTicker(exposureSec: Double, sessionStartMs: Long? = null): Job {

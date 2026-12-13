@@ -147,9 +147,14 @@ class StarTrailStacker(private val context: Context) {
                 }
             } ?: return null
 
-            resolver.openOutputStream(uri, "wt")?.use { out ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            val outStream = try {
+                resolver.openOutputStream(uri, "wt")
+            } catch (_: Exception) {
+                resolver.openOutputStream(uri, "w")
             }
+            outStream?.use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            } ?: return null
             "Pictures/StarTrails/$sessionOutputName"
         } catch (e: Exception) {
             null
