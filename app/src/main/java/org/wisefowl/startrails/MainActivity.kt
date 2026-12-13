@@ -8,9 +8,11 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.SurfaceTexture
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -27,6 +29,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -35,11 +39,18 @@ import kotlin.math.min
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var mainContent: LinearLayout
+    private lateinit var topHudContainer: LinearLayout
+    private lateinit var bottomActionBar: LinearLayout
     private lateinit var textureView: TextureView
     private lateinit var stackedImageView: ImageView
     private lateinit var tvCameraCaps: TextView
     private lateinit var btnLiveView: Button
+    private lateinit var btnRedFilter: Button
     private lateinit var btnStealth: Button
+    private lateinit var redFilterBar: LinearLayout
+    private lateinit var tvRedFilterLevel: TextView
+    private lateinit var seekRedFilter: SeekBar
     private lateinit var tvCountdownBig: TextView
     private lateinit var tvStatus: TextView
     private lateinit var tvCounters: TextView
@@ -72,6 +83,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isStealthMode = false
     private var lastStealthTapMs = 0L
+    private var pendingRedFilterEnable = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -111,9 +123,23 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         bindViews()
+        applySystemBarInsets()
         setupStaticListeners()
+        observeRedFilterState()
         setupTextureView()
         requestRequiredPermissions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingRedFilterEnable) {
+            pendingRedFilterEnable = false
+            if (Settings.canDrawOverlays(this)) {
+                RedFilterService.start(this, RedFilterService.intensity.value)
+            } else {
+                Toast.makeText(this, "Overlay permission not granted", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -128,11 +154,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        mainContent = findViewById(R.id.mainContent)
+        topHudContainer = findViewById(R.id.topHudContainer)
+        bottomActionBar = findViewById(R.id.bottomActionBar)
         textureView = findViewById(R.id.textureView)
         stackedImageView = findViewById(R.id.stackedImageView)
         tvCameraCaps = findViewById(R.id.tvCameraCaps)
         btnLiveView = findViewById(R.id.btnLiveView)
+        btnRedFilter = findViewById(R.id.btnRedFilter)
         btnStealth = findViewById(R.id.btnStealth)
+        redFilterBar = findViewById(R.id.redFilterBar)
+        tvRedFilterLevel = findViewById(R.id.tvRedFilterLevel)
+        seekRedFilter = findViewById(R.id.seekRedFilter)
         tvCountdownBig = findViewById(R.id.tvCountdownBig)
         tvStatus = findViewById(R.id.tvStatus)
         tvCounters = findViewById(R.id.tvCounters)
@@ -158,10 +191,93 @@ class MainActivity : AppCompatActivity() {
         tvStealthStats = findViewById(R.id.tvStealthStats)
     }
 
+    private fun applySystemBarInsets() {
+        val baseBottomPad = (10 * resources.displayMetrics.density).toInt()
+        val baseSidePad = (12 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(mainContent) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            topHudContainer.setPadding(bars.left, bars.top, bars.right, 0)
+            bottomActionBar.setPadding(
+                baseSidePad + bars.left,
+                baseBottomPad,
+                baseSidePad + bars.right,
+                baseBottomPad + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(mainContent)
+    }
+
+    private fun observeRedFilterState() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    RedFilterService.isEnabled.collect { enabled ->
+                        renderRedFilterUi(enabled, RedFilterService.intensity.value)
+                    }
+                }
+                launch {
+                    RedFilterService.intensity.collect { level ->
+                        renderRedFilterUi(RedFilterService.isEnabled.value, level)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderRedFilterUi(enabled: Boolean, level: Int) {
+        val activeBg = ContextCompat.getColor(this, R.color.night_red_primary)
+        val inactiveBg = ContextCompat.getColor(this, R.color.night_red_subtle)
+        val inactiveText = ContextCompat.getColor(this, R.color.night_text_primary)
+        btnRedFilter.setBackgroundColor(if (enabled) activeBg else inactiveBg)
+        btnRedFilter.setTextColor(if (enabled) Color.BLACK else inactiveText)
+        btnRedFilter.text = if (enabled) "RED ON" else "RED"
+        redFilterBar.visibility = if (enabled) View.VISIBLE else View.GONE
+        tvRedFilterLevel.text = "RED FILTER: $level%"
+        val targetProgress = (level - 10).coerceIn(0, 80)
+        if (seekRedFilter.progress != targetProgress) {
+            seekRedFilter.progress = targetProgress
+        }
+    }
+
     private fun setupStaticListeners() {
         btnLiveView.setOnClickListener {
             captureService?.clearPreviewOverlay()
         }
+
+        btnRedFilter.setOnClickListener {
+            if (RedFilterService.isEnabled.value) {
+                RedFilterService.stop(this)
+            } else if (Settings.canDrawOverlays(this)) {
+                RedFilterService.start(this, RedFilterService.intensity.value)
+            } else {
+                pendingRedFilterEnable = true
+                Toast.makeText(
+                    this,
+                    "Allow 'Display over other apps' for the red light filter",
+                    Toast.LENGTH_LONG
+                ).show()
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            }
+        }
+
+        seekRedFilter.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val level = (progress + 10).coerceIn(10, 90)
+                tvRedFilterLevel.text = "RED FILTER: $level%"
+                RedFilterService.updateIntensity(this@MainActivity, level)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
 
         btnStealth.setOnClickListener {
             setStealthMode(true)

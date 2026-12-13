@@ -5,6 +5,7 @@
     android:background="@color/night_bg">
 
     <LinearLayout
+        android:id="@+id/mainContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
@@ -31,54 +32,111 @@
                 android:visibility="gone"
                 android:contentDescription="Star trail preview" />
 
-            <!-- Top HUD Bar -->
+            <!-- Top HUD Bar + Collapsible Red Filter Intensity Bar -->
             <LinearLayout
+                android:id="@+id/topHudContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top"
-                android:background="#99000000"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp">
+                android:background="#B3000000"
+                android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tvCameraCaps"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="monospace"
-                    android:text="StarTrails • Initializing..."
-                    android:textColor="@color/night_text_secondary"
-                    android:textSize="11sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp">
 
-                <Button
-                    android:id="@+id/btnLiveView"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:backgroundTint="@color/night_red_subtle"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="LIVE VIEW"
-                    android:textColor="@color/night_text_primary"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/tvCameraCaps"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:maxLines="1"
+                        android:text="StarTrails • Initializing..."
+                        android:textColor="@color/night_text_secondary"
+                        android:textSize="11sp" />
 
-                <Button
-                    android:id="@+id/btnStealth"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:backgroundTint="@color/night_red_subtle"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="DIM"
-                    android:textColor="@color/night_text_primary"
-                    android:textSize="11sp" />
+                    <Button
+                        android:id="@+id/btnLiveView"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="@color/night_red_subtle"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="LIVE"
+                        android:textColor="@color/night_text_primary"
+                        android:textSize="10sp"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/btnRedFilter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="@color/night_red_subtle"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="RED"
+                        android:textColor="@color/night_text_primary"
+                        android:textSize="10sp" />
+
+                    <Button
+                        android:id="@+id/btnStealth"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="@color/night_red_subtle"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="DIM"
+                        android:textColor="@color/night_text_primary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- Red Light Filter Intensity Strip (shown while Red Filter is ON) -->
+                <LinearLayout
+                    android:id="@+id/redFilterBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="8dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvRedFilterLevel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="RED FILTER: 55%"
+                        android:textColor="@color/night_red_bright"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
+                    <SeekBar
+                        android:id="@+id/seekRedFilter"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:max="80"
+                        android:progress="45"
+                        android:progressTint="@color/night_red_primary"
+                        android:thumbTint="@color/night_red_bright" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Big Countdown Overlay -->
@@ -377,6 +435,7 @@
 
         <!-- Bottom Action Bar -->
         <LinearLayout
+            android:id="@+id/bottomActionBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/night_bg"
