@@ -3,16 +3,29 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val generatedAssetsDir = layout.buildDirectory.dir("generated/assets/startrails")
+
+val syncChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("CHANGELOG.md"))
+    into(generatedAssetsDir)
+}
+
 android {
     namespace = "org.wisefowl.startrails"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "org.wisefowl.startrails"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "2.0.0"
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(generatedAssetsDir)
+        }
     }
 
     signingConfigs {
@@ -56,4 +69,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncChangelog)
 }

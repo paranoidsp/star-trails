@@ -1,4 +1,4 @@
-package org.wisefowl.startrails
+package org.wisefowl.startrails.astronomy.startrails
 
 import android.content.Context
 import android.graphics.ImageFormat

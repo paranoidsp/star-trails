@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-feature android:name="android.hardware.camera" android:required="true" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.manual_sensor" android:required="false" />
 
     <uses-permission android:name="android.permission.CAMERA" />
@@ -24,26 +24,86 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
-            android:keepScreenOn="true">
+            android:theme="@style/Theme.StarTrails">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".astronomy.startrails.StarTrailsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.StarTrails.Astronomy" />
+
+        <activity
+            android:name=".astronomy.startrails.CaptureHistoryActivity"
+            android:exported="false"
+            android:parentActivityName=".astronomy.startrails.StarTrailsActivity"
+            android:theme="@style/Theme.StarTrails.Astronomy" />
+
+        <activity
+            android:name=".astronomy.lab.StackTimelapseActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.StarTrails.Astronomy" />
+
+        <activity
+            android:name=".astronomy.redlight.RedLightActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.StarTrails.Astronomy" />
+
+        <activity
+            android:name=".astronomy.redlight.ScreenOffActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.StarTrails.Astronomy" />
+
+        <activity
+            android:name=".util.QsTilePreferencesActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".changelog.ChangelogActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.StarTrails" />
+
         <service
-            android:name=".CaptureService"
+            android:name=".astronomy.startrails.CaptureService"
             android:exported="false"
             android:foregroundServiceType="camera" />
 
         <service
-            android:name=".RedFilterService"
+            android:name=".astronomy.redlight.RedFilterService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="System-wide red light night-vision screen filter for stargazing" />
+        </service>
+
+        <service
+            android:name=".astronomy.redlight.RedFilterTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_module_redlight"
+            android:label="Red Light Filter"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
     </application>
 

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">StarTrails</string>
+    <string name="app_name">Star Trails</string>
+    <string name="app_tagline">Offline dark-sky astrophotography toolkit</string>
 </resources>

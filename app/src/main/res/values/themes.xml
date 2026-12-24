@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.StarTrails" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/hub_accent</item>
+        <item name="colorPrimaryVariant">@color/hub_accent_subtle</item>
+        <item name="colorOnPrimary">#0A0708</item>
+        <item name="colorSecondary">@color/hub_accent_bright</item>
+        <item name="android:windowBackground">@color/hub_bg</item>
+        <item name="android:statusBarColor">@color/hub_bg</item>
+        <item name="android:navigationBarColor">@color/hub_bg</item>
+    </style>
+
+    <style name="Theme.StarTrails.Astronomy" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/night_red_primary</item>
         <item name="colorPrimaryVariant">@color/night_red_dim</item>
         <item name="colorOnPrimary">#000000</item>

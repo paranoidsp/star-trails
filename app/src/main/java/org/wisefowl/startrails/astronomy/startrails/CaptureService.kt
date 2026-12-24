@@ -1,4 +1,4 @@
-package org.wisefowl.startrails
+package org.wisefowl.startrails.astronomy.startrails
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
-import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureFailure
@@ -43,6 +42,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.wisefowl.startrails.R
 import java.util.concurrent.Executors
 import kotlin.math.max
 
@@ -52,6 +52,9 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "startrails_capture"
         private const val NOTIFICATION_ID = 4201
         private const val CHECKPOINT_EVERY_N_FRAMES = 5
+
+        private val _activeSummary = MutableStateFlow<String?>(null)
+        val activeSummary: StateFlow<String?> = _activeSummary.asStateFlow()
     }
 
     inner class LocalBinder : Binder() {
@@ -74,6 +77,10 @@ class CaptureService : Service() {
     private var previewSurface: Surface? = null
 
     private var currentSettings: CaptureSettings = CaptureSettings()
+    private var hasConfiguredSettings = false
+    private var sessionSettings: CaptureSettings = CaptureSettings()
+    private var sessionStartTimeMs: Long = 0L
+    private var sessionCompletedDuration: Boolean = false
     private var activeCaptureJob: Job? = null
     private var pendingFrameDeferred: CompletableDeferred<ByteArray>? = null
     private var pendingStackJob: Job? = null
@@ -96,10 +103,23 @@ class CaptureService : Service() {
         stopCaptureAndSave()
         closeCamera()
         releaseWakeLock()
+        _activeSummary.value = null
         serviceScope.cancel()
         stackDispatcher.close()
         cameraThread.quitSafely()
         super.onDestroy()
+    }
+
+    private fun setState(transform: (CaptureState) -> CaptureState) {
+        val next = transform(_state.value)
+        _state.value = next
+        _activeSummary.value = when (next.status) {
+            CaptureStatus.COUNTDOWN -> "DELAY ${next.countdownRemainingSec}s"
+            CaptureStatus.CAPTURING -> "REC • ${next.frameCount}f"
+            CaptureStatus.SAVING -> "SAVING"
+            CaptureStatus.TEST_SHOT -> "TEST SHOT"
+            CaptureStatus.IDLE, CaptureStatus.ERROR -> null
+        }
     }
 
     fun getCapabilities(): CameraCapabilities? {
@@ -109,8 +129,11 @@ class CaptureService : Service() {
         return capabilities
     }
 
+    fun getCurrentSettings(): CaptureSettings? = if (hasConfiguredSettings) currentSettings else null
+
     fun updateSettings(settings: CaptureSettings) {
         currentSettings = settings
+        hasConfiguredSettings = true
         if (_state.value.status == CaptureStatus.IDLE && previewSurface != null) {
             updateLivePreviewRequest()
         }
@@ -134,10 +157,12 @@ class CaptureService : Service() {
 
     fun clearPreviewOverlay() {
         if (_state.value.status == CaptureStatus.IDLE) {
-            _state.value = _state.value.copy(
-                previewBitmap = null,
-                statusMessage = "Live viewfinder"
-            )
+            setState {
+                it.copy(
+                    previewBitmap = null,
+                    statusMessage = "Live viewfinder"
+                )
+            }
             if (previewSurface != null) {
                 serviceScope.launch { openCameraAndStartPreview() }
             }
@@ -147,23 +172,31 @@ class CaptureService : Service() {
     fun takeTestShot(settings: CaptureSettings) {
         if (_state.value.status != CaptureStatus.IDLE) return
         currentSettings = settings
+        hasConfiguredSettings = true
+        sessionSettings = settings
+        sessionStartTimeMs = 0L
+        sessionCompletedDuration = false
         activeCaptureJob?.cancel()
         activeCaptureJob = serviceScope.launch {
             val caps = getCapabilities()
             if (caps == null) {
-                _state.value = _state.value.copy(
-                    status = CaptureStatus.ERROR,
-                    errorMessage = "No back camera found"
-                )
+                setState {
+                    it.copy(
+                        status = CaptureStatus.ERROR,
+                        errorMessage = "No back camera found"
+                    )
+                }
                 return@launch
             }
-            _state.value = _state.value.copy(
-                status = CaptureStatus.TEST_SHOT,
-                statusMessage = "Taking test shot...",
-                errorMessage = null,
-                currentExposureProgress = 0f,
-                currentExposureRemainingSec = settings.exposureSeconds
-            )
+            setState {
+                it.copy(
+                    status = CaptureStatus.TEST_SHOT,
+                    statusMessage = "Taking test shot...",
+                    errorMessage = null,
+                    currentExposureProgress = 0f,
+                    currentExposureRemainingSec = settings.exposureSeconds
+                )
+            }
             try {
                 ensureCameraOpen(caps, includePreview = false)
                 val exposureSec = clampExposureSeconds(settings.exposureSeconds, caps)
@@ -173,28 +206,34 @@ class CaptureService : Service() {
 
                 if (jpeg != null) {
                     val preview = stacker.decodePreviewFromJpeg(jpeg)
-                    _state.value = _state.value.copy(
-                        status = CaptureStatus.IDLE,
-                        previewBitmap = preview,
-                        currentExposureProgress = 1f,
-                        currentExposureRemainingSec = 0.0,
-                        statusMessage = "Test shot done (${formatExp(exposureSec)}, ISO ${clampIso(settings.iso, caps)})"
-                    )
+                    setState {
+                        it.copy(
+                            status = CaptureStatus.IDLE,
+                            previewBitmap = preview,
+                            currentExposureProgress = 1f,
+                            currentExposureRemainingSec = 0.0,
+                            statusMessage = "Test shot done (${formatExp(exposureSec)}, ISO ${clampIso(settings.iso, caps)})"
+                        )
+                    }
                 } else {
-                    _state.value = _state.value.copy(
-                        status = CaptureStatus.IDLE,
-                        errorMessage = "Test shot timed out or failed",
-                        statusMessage = "Test shot failed"
-                    )
+                    setState {
+                        it.copy(
+                            status = CaptureStatus.IDLE,
+                            errorMessage = "Test shot timed out or failed",
+                            statusMessage = "Test shot failed"
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    status = CaptureStatus.IDLE,
-                    errorMessage = e.message ?: "Test shot error",
-                    statusMessage = "Test shot error"
-                )
+                setState {
+                    it.copy(
+                        status = CaptureStatus.IDLE,
+                        errorMessage = e.message ?: "Test shot error",
+                        statusMessage = "Test shot error"
+                    )
+                }
             }
         }
     }
@@ -205,14 +244,20 @@ class CaptureService : Service() {
         ) return
 
         currentSettings = settings
+        hasConfiguredSettings = true
+        sessionSettings = settings
+        sessionStartTimeMs = 0L
+        sessionCompletedDuration = false
         activeCaptureJob?.cancel()
         activeCaptureJob = serviceScope.launch {
             val caps = getCapabilities()
             if (caps == null) {
-                _state.value = _state.value.copy(
-                    status = CaptureStatus.ERROR,
-                    errorMessage = "No back camera found"
-                )
+                setState {
+                    it.copy(
+                        status = CaptureStatus.ERROR,
+                        errorMessage = "No back camera found"
+                    )
+                }
                 return@launch
             }
 
@@ -223,13 +268,15 @@ class CaptureService : Service() {
                 // Start delay countdown so GorillaPod vibrations settle
                 if (settings.startDelaySeconds > 0) {
                     for (sec in settings.startDelaySeconds downTo 1) {
-                        _state.value = _state.value.copy(
-                            status = CaptureStatus.COUNTDOWN,
-                            countdownRemainingSec = sec,
-                            statusMessage = "Hold steady — starting in ${sec}s...",
-                            errorMessage = null,
-                            previewBitmap = null
-                        )
+                        setState {
+                            it.copy(
+                                status = CaptureStatus.COUNTDOWN,
+                                countdownRemainingSec = sec,
+                                statusMessage = "Hold steady — starting in ${sec}s...",
+                                errorMessage = null,
+                                previewBitmap = null
+                            )
+                        }
                         updateNotification("Starting in ${sec}s...")
                         delay(1000L)
                     }
@@ -239,42 +286,60 @@ class CaptureService : Service() {
                 ensureCameraOpen(caps, includePreview = false)
 
                 val startTimeMs = System.currentTimeMillis()
-                val maxDurationMs = if (settings.durationMinutes > 0) {
-                    settings.durationMinutes * 60_000L
+                sessionStartTimeMs = startTimeMs
+                val targetDurationSec = if (settings.durationMinutes > 0) {
+                    settings.durationMinutes * 60L
+                } else {
+                    null
+                }
+                val maxDurationMs = if (targetDurationSec != null) {
+                    targetDurationSec * 1000L
                 } else {
                     Long.MAX_VALUE
                 }
                 val exposureSec = clampExposureSeconds(settings.exposureSeconds, caps)
 
-                _state.value = _state.value.copy(
-                    status = CaptureStatus.CAPTURING,
-                    frameCount = 0,
-                    elapsedSeconds = 0L,
-                    countdownRemainingSec = 0,
-                    lastSavedLabel = null,
-                    statusMessage = "Capturing frame 1..."
-                )
+                setState {
+                    it.copy(
+                        status = CaptureStatus.CAPTURING,
+                        frameCount = 0,
+                        elapsedSeconds = 0L,
+                        targetDurationSeconds = targetDurationSec,
+                        countdownRemainingSec = 0,
+                        lastSavedLabel = null,
+                        lastSavedUri = null,
+                        lastSavedFramesFolder = null,
+                        statusMessage = "Capturing frame 1..."
+                    )
+                }
 
                 var framesCaptured = 0
                 while (isActive) {
                     val elapsedMs = System.currentTimeMillis() - startTimeMs
                     if (elapsedMs >= maxDurationMs && framesCaptured > 0) {
+                        sessionCompletedDuration = true
                         break
                     }
 
                     val elapsedSec = elapsedMs / 1000L
-                    _state.value = _state.value.copy(
-                        elapsedSeconds = elapsedSec,
-                        statusMessage = "Exposing frame ${framesCaptured + 1} (${formatExp(exposureSec)})..."
-                    )
-                    updateNotification("Frame ${framesCaptured + 1} • ${formatDuration(elapsedSec)}")
+                    setState {
+                        it.copy(
+                            elapsedSeconds = elapsedSec,
+                            statusMessage = "Exposing frame ${framesCaptured + 1} (${formatExp(exposureSec)})..."
+                        )
+                    }
+                    val durationLabel = if (targetDurationSec != null) {
+                        "${formatDuration(elapsedSec)} / ${formatDuration(targetDurationSec)}"
+                    } else {
+                        formatDuration(elapsedSec)
+                    }
+                    updateNotification("Frame ${framesCaptured + 1} • $durationLabel")
 
                     val tickerJob = launchExposureTicker(exposureSec, startTimeMs)
                     val jpegBytes = captureSingleManualFrame(caps, settings)
                     tickerJob.cancel()
 
                     if (jpegBytes == null) {
-                        // Brief recovery pause and continue loop
                         delay(500L)
                         continue
                     }
@@ -283,7 +348,6 @@ class CaptureService : Service() {
                     val frameIndex = framesCaptured
                     val shouldCheckpoint = (frameIndex == 1 || frameIndex % CHECKPOINT_EVERY_N_FRAMES == 0)
 
-                    // Stack on serviceScope so stopping capture still lets the last captured frame finish stacking
                     val prevJob = pendingStackJob
                     pendingStackJob = serviceScope.launch(stackDispatcher) {
                         prevJob?.join()
@@ -293,24 +357,32 @@ class CaptureService : Service() {
                             saveIndividualFrame = settings.saveIndividualFrames
                         )
                         var savedPath = _state.value.lastSavedLabel
+                        var savedUri = _state.value.lastSavedUri
                         if (shouldCheckpoint) {
-                            stacker.saveStackedOutput()?.let { savedPath = it }
+                            stacker.saveStackedOutput()?.let {
+                                savedPath = it.relativePath
+                                savedUri = it.uri.toString()
+                            }
                         }
                         val nowElapsed = (System.currentTimeMillis() - startTimeMs) / 1000L
-                        _state.value = _state.value.copy(
-                            frameCount = stacker.getFrameCount(),
-                            elapsedSeconds = nowElapsed,
-                            previewBitmap = preview ?: _state.value.previewBitmap,
-                            lastSavedLabel = savedPath
-                        )
+                        setState {
+                            it.copy(
+                                frameCount = stacker.getFrameCount(),
+                                elapsedSeconds = nowElapsed,
+                                previewBitmap = preview ?: it.previewBitmap,
+                                lastSavedLabel = savedPath,
+                                lastSavedUri = savedUri,
+                                lastSavedFramesFolder = stacker.getFramesFolderPath()
+                            )
+                        }
                     }
                 }
             } catch (e: CancellationException) {
                 // Normal stop requested by user
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    errorMessage = e.message ?: "Capture error"
-                )
+                setState {
+                    it.copy(errorMessage = e.message ?: "Capture error")
+                }
             } finally {
                 finalizeAndSaveSession()
             }
@@ -328,10 +400,12 @@ class CaptureService : Service() {
     }
 
     private suspend fun finalizeAndSaveSession() = withContext(NonCancellable) {
-        _state.value = _state.value.copy(
-            status = CaptureStatus.SAVING,
-            statusMessage = "Finalizing & saving star trails..."
-        )
+        setState {
+            it.copy(
+                status = CaptureStatus.SAVING,
+                statusMessage = "Finalizing & saving star trails..."
+            )
+        }
         updateNotification("Saving final star trails...")
 
         try {
@@ -340,7 +414,7 @@ class CaptureService : Service() {
         }
 
         val totalFrames = stacker.getFrameCount()
-        val savedPath = if (totalFrames > 0) {
+        val savedOutput = if (totalFrames > 0) {
             try {
                 withContext(stackDispatcher) {
                     stacker.saveStackedOutput()
@@ -351,18 +425,68 @@ class CaptureService : Service() {
         } else {
             null
         }
+        val savedPath = savedOutput?.relativePath
+        val savedRawCount = stacker.getSavedRawFrameCount()
+        val framesFolder = stacker.getFramesFolderPath()
 
-        _state.value = _state.value.copy(
-            status = CaptureStatus.IDLE,
-            currentExposureProgress = 0f,
-            currentExposureRemainingSec = 0.0,
-            lastSavedLabel = savedPath ?: _state.value.lastSavedLabel,
-            statusMessage = when {
-                savedPath != null -> "Saved $totalFrames frames to $savedPath"
-                totalFrames == 0 -> "Stopped (0 frames captured)"
-                else -> "Stopped (save failed)"
+        if (totalFrames > 0 || savedRawCount > 0) {
+            val endedAtMs = System.currentTimeMillis()
+            val startedAtMs = if (sessionStartTimeMs > 0L) sessionStartTimeMs else endedAtMs
+            val elapsedSec = ((endedAtMs - startedAtMs) / 1000L).coerceAtLeast(0L)
+            val lensLabel = if (sessionSettings.zoomRatio <= 0.65f) "0.5x UW" else "1x Main"
+            val entryStatus = when {
+                savedOutput == null -> "Save failed"
+                sessionCompletedDuration -> "Completed"
+                else -> "Stopped"
             }
-        )
+            val entry = CaptureHistoryEntry(
+                id = stacker.getSessionId().ifEmpty { startedAtMs.toString() },
+                startedAtMs = startedAtMs,
+                endedAtMs = endedAtMs,
+                frameCount = totalFrames,
+                elapsedSeconds = elapsedSec,
+                targetDurationMinutes = sessionSettings.durationMinutes,
+                exposureSeconds = sessionSettings.exposureSeconds,
+                iso = sessionSettings.iso,
+                zoomRatio = sessionSettings.zoomRatio,
+                lensLabel = lensLabel,
+                focusDistance = sessionSettings.focusDistance,
+                blendMode = sessionSettings.blendMode.label,
+                startDelaySeconds = sessionSettings.startDelaySeconds,
+                outputPath = savedPath,
+                outputUri = savedOutput?.uri?.toString(),
+                framesFolderPath = framesFolder,
+                savedRawFrameCount = savedRawCount,
+                status = entryStatus
+            )
+            withContext(Dispatchers.IO) {
+                CaptureHistoryStore.add(applicationContext, entry)
+            }
+        }
+
+        val savedSummary = when {
+            savedPath != null && framesFolder != null ->
+                "Saved $totalFrames frames to $savedPath (+ $savedRawCount raw frames)"
+            savedPath != null ->
+                "Saved $totalFrames frames to $savedPath"
+            totalFrames == 0 ->
+                "Stopped (0 frames captured)"
+            else ->
+                "Stopped (save failed)"
+        }
+
+        setState {
+            it.copy(
+                status = CaptureStatus.IDLE,
+                targetDurationSeconds = null,
+                currentExposureProgress = 0f,
+                currentExposureRemainingSec = 0.0,
+                lastSavedLabel = savedPath ?: it.lastSavedLabel,
+                lastSavedUri = savedOutput?.uri?.toString() ?: it.lastSavedUri,
+                lastSavedFramesFolder = framesFolder ?: it.lastSavedFramesFolder,
+                statusMessage = savedSummary
+            )
+        }
 
         stopForegroundCompat()
         releaseWakeLock()
@@ -382,11 +506,13 @@ class CaptureService : Service() {
                 val progress = (doneMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
                 val remaining = max(0.0, (totalMs - doneMs) / 1000.0)
                 val elapsedSec = sessionStartMs?.let { (now - it) / 1000L } ?: _state.value.elapsedSeconds
-                _state.value = _state.value.copy(
-                    currentExposureProgress = progress,
-                    currentExposureRemainingSec = remaining,
-                    elapsedSeconds = elapsedSec
-                )
+                setState {
+                    it.copy(
+                        currentExposureProgress = progress,
+                        currentExposureRemainingSec = remaining,
+                        elapsedSeconds = elapsedSec
+                    )
+                }
                 delay(200L)
             }
         }
@@ -395,14 +521,14 @@ class CaptureService : Service() {
     @SuppressLint("MissingPermission")
     private suspend fun openCameraAndStartPreview() {
         val caps = getCapabilities() ?: return
-        val surface = previewSurface ?: return
+        if (previewSurface == null) return
         try {
             ensureCameraOpen(caps, includePreview = true)
             updateLivePreviewRequest()
         } catch (e: Exception) {
-            _state.value = _state.value.copy(
-                errorMessage = "Camera preview error: ${e.message}"
-            )
+            setState {
+                it.copy(errorMessage = "Camera preview error: ${e.message}")
+            }
         }
     }
 
@@ -662,7 +788,7 @@ class CaptureService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, StarTrailsActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
@@ -672,8 +798,8 @@ class CaptureService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_star)
-            .setContentTitle("StarTrails Active")
+            .setSmallIcon(R.drawable.ic_module_startrails)
+            .setContentTitle("Star Trails Active")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(pi)

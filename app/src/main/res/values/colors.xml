@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Star Trails Hub Dark Palette -->
+    <color name="hub_bg">#0A0708</color>
+    <color name="hub_surface">#161011</color>
+    <color name="hub_surface_elevated">#221819</color>
+    <color name="hub_border">#332224</color>
+    <color name="hub_accent">#D96852</color>
+    <color name="hub_accent_bright">#F29B7E</color>
+    <color name="hub_accent_subtle">#381B18</color>
+    <color name="hub_text_primary">#F4E8E5</color>
+    <color name="hub_text_secondary">#AD8E88</color>
+    <color name="hub_text_muted">#785D58</color>
+
+    <!-- Astronomy Night-Vision Palette (Deep Red / OLED Black) -->
     <color name="night_bg">#000000</color>
     <color name="night_surface">#120506</color>
     <color name="night_surface_elevated">#1E090B</color>

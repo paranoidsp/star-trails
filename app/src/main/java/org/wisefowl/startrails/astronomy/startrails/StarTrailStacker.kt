@@ -1,4 +1,4 @@
-package org.wisefowl.startrails
+package org.wisefowl.startrails.astronomy.startrails
 
 import android.content.ContentValues
 import android.content.Context
@@ -14,6 +14,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class SavedOutput(
+    val relativePath: String,
+    val uri: Uri
+)
+
 class StarTrailStacker(private val context: Context) {
 
     private var width: Int = 0
@@ -21,6 +26,7 @@ class StarTrailStacker(private val context: Context) {
     private var accumulator: IntArray? = null
     private var frameBuffer: IntArray? = null
     private var frameCount: Int = 0
+    private var savedRawFrameCount: Int = 0
 
     private var sessionStamp: String = ""
     private var sessionOutputUri: Uri? = null
@@ -33,18 +39,36 @@ class StarTrailStacker(private val context: Context) {
         width = 0
         height = 0
         frameCount = 0
+        savedRawFrameCount = 0
         sessionStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         sessionOutputUri = null
         sessionOutputName = "StarTrails_${sessionStamp}.jpg"
     }
 
     @Synchronized
+    fun getSessionId(): String = sessionStamp
+
+    @Synchronized
     fun getFrameCount(): Int = frameCount
+
+    @Synchronized
+    fun getSavedRawFrameCount(): Int = savedRawFrameCount
+
+    @Synchronized
+    fun getFramesFolderPath(): String? {
+        return if (savedRawFrameCount > 0 && sessionStamp.isNotEmpty()) {
+            "Pictures/StarTrails/StarTrails_$sessionStamp"
+        } else {
+            null
+        }
+    }
 
     @Synchronized
     fun addFrame(jpegBytes: ByteArray, blendMode: BlendMode, saveIndividualFrame: Boolean): Bitmap? {
         if (saveIndividualFrame) {
-            saveRawFrame(jpegBytes, frameCount + 1)
+            if (saveRawFrame(jpegBytes, frameCount + 1)) {
+                savedRawFrameCount++
+            }
         }
 
         val decoded = decodeUprightBitmap(jpegBytes) ?: return null
@@ -124,7 +148,7 @@ class StarTrailStacker(private val context: Context) {
     }
 
     @Synchronized
-    fun saveStackedOutput(): String? {
+    fun saveStackedOutput(): SavedOutput? {
         val acc = accumulator ?: return null
         if (width <= 0 || height <= 0 || frameCount <= 0) return null
 
@@ -155,32 +179,37 @@ class StarTrailStacker(private val context: Context) {
             outStream?.use { out ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
             } ?: return null
-            "Pictures/StarTrails/$sessionOutputName"
-        } catch (e: Exception) {
+            SavedOutput(
+                relativePath = "Pictures/StarTrails/$sessionOutputName",
+                uri = uri
+            )
+        } catch (_: Exception) {
             null
         } finally {
             bmp.recycle()
         }
     }
 
-    private fun saveRawFrame(jpegBytes: ByteArray, index: Int) {
-        try {
+    private fun saveRawFrame(jpegBytes: ByteArray, index: Int): Boolean {
+        return try {
             val fileName = String.format(Locale.US, "frame_%04d.jpg", index)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(
                     MediaStore.Images.Media.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_PICTURES}/StarTrails/frames_$sessionStamp"
+                    "${Environment.DIRECTORY_PICTURES}/StarTrails/StarTrails_$sessionStamp"
                 )
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
             resolver.openOutputStream(uri)?.use { out ->
                 out.write(jpegBytes)
-            }
+            } ?: return false
+            true
         } catch (_: Exception) {
             // Non-fatal: continue stacking even if raw frame save fails
+            false
         }
     }
 

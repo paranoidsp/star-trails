@@ -1,4 +1,4 @@
-name: Build and Release APK
+name: Build and Release APK & AAB
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.11.1'
 
       - name: Decode release keystore
         env:
@@ -36,22 +36,26 @@ jobs:
             echo "KEYSTORE_PATH=/tmp/release.jks" >> "$GITHUB_ENV"
           fi
 
-      - name: Build release APK
+      - name: Build release APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease bundleRelease --no-daemon
 
-      - name: Verify APK signature
+      - name: Verify APK signature and stage artifacts
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
           cp "$APK" "StarTrails-${GITHUB_REF_NAME}.apk"
+          cp "$AAB" "StarTrails-${GITHUB_REF_NAME}.aab"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: StarTrails-${{ github.ref_name }}.apk
+          files: |
+            StarTrails-${{ github.ref_name }}.apk
+            StarTrails-${{ github.ref_name }}.aab

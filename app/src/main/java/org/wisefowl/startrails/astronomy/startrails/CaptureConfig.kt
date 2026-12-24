@@ -1,4 +1,4 @@
-package org.wisefowl.startrails
+package org.wisefowl.startrails.astronomy.startrails
 
 import android.graphics.Bitmap
 import android.util.Size
@@ -47,7 +47,8 @@ data class CaptureSettings(
     val blendMode: BlendMode = BlendMode.LIGHTEN,
     val startDelaySeconds: Int = 5,
     val durationMinutes: Int = 0, // 0 = continuous until manually stopped
-    val saveIndividualFrames: Boolean = false
+    val saveIndividualFrames: Boolean = false,
+    val screenOffKeepUnlocked: Boolean = false
 )
 
 data class CaptureState(
@@ -55,10 +56,13 @@ data class CaptureState(
     val frameCount: Int = 0,
     val countdownRemainingSec: Int = 0,
     val elapsedSeconds: Long = 0L,
+    val targetDurationSeconds: Long? = null,
     val currentExposureProgress: Float = 0f,
     val currentExposureRemainingSec: Double = 0.0,
     val previewBitmap: Bitmap? = null,
     val lastSavedLabel: String? = null,
+    val lastSavedUri: String? = null,
+    val lastSavedFramesFolder: String? = null,
     val statusMessage: String = "Ready",
     val errorMessage: String? = null
 )
